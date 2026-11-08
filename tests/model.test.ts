@@ -1,0 +1,33 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dailyTrackFacts, emptyProgress, factsForRow, hintSteps, sessionFacts, updateFact } from '../src/model.ts';
+
+test('creates ten facts for every row', () => assert.equal(factsForRow(7).length, 10));
+test('session prioritizes new and due facts', () => {
+  const progress = emptyProgress(); const facts = sessionFacts(3, progress, 1000, 8);
+  assert.equal(facts.length, 8); assert.equal(facts[0].id, '3x1');
+});
+test('three independent answers master a fact', () => {
+  const fact = factsForRow(2)[3]; let progress = emptyProgress();
+  progress = updateFact(progress, fact, true, false, 1000);
+  progress = updateFact(progress, fact, true, false, 1000);
+  progress = updateFact(progress, fact, true, false, 1000);
+  assert.equal(progress[fact.id].status, 'mastered');
+});
+test('wrong answer is returned quickly', () => {
+  const fact = factsForRow(6)[6]; const progress = updateFact(emptyProgress(), fact, false, false, 1000);
+  assert.equal(progress[fact.id].wrong, 1); assert.equal(progress[fact.id].nextReview, 601000);
+});
+test('hints contain a concrete path to the answer', () => assert.ok(hintSteps(factsForRow(4)[2]).some(step => step.includes('12'))));
+test('daily track starts with ten new facts and fills the first day', () => {
+  const facts = dailyTrackFacts(emptyProgress(), 1000);
+  assert.equal(facts.length, 20);
+  assert.equal(new Set(facts.slice(0, 10).map(fact => fact.id)).size, 10);
+});
+test('daily track includes due facts from previous days and caps at thirty', () => {
+  let progress = emptyProgress(); const now = 1000000;
+  for (const fact of factsForRow(2)) progress = updateFact(progress, fact, true, false, now - 90_000_000);
+  const facts = dailyTrackFacts(progress, now);
+  assert.ok(facts.some(fact => fact.row === 2));
+  assert.ok(facts.length <= 30);
+});
