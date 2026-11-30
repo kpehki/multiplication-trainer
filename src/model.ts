@@ -29,6 +29,10 @@ export function sessionFacts(row: number, progress: Progress, now = Date.now(), 
 
 export function factsForRows(selectedRows: readonly number[]) { return allFacts.filter(fact => selectedRows.includes(fact.row)); }
 
+export function shuffleFacts<T>(facts: readonly T[]) {
+  return [...facts].sort(() => Math.random() - 0.5);
+}
+
 export function trackFacts(selectedRows: readonly number[], progress: Progress, now = Date.now(), limit = 20) {
   const facts = factsForRows(selectedRows);
   return [...facts].sort((a, b) => {
