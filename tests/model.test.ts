@@ -1,17 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyTrackFacts, emptyProgress, factsForRow, hintSteps, sessionFacts, updateFact } from '../src/model.ts';
+import { dailyTrackFacts, emptyProgress, factsForRow, factsForRows, hintSteps, sessionFacts, updateFact } from '../src/model.ts';
 
 test('creates ten facts for every row', () => assert.equal(factsForRow(7).length, 10));
 test('session prioritizes new and due facts', () => {
   const progress = emptyProgress(); const facts = sessionFacts(3, progress, 1000, 8);
   assert.equal(facts.length, 8); assert.equal(facts[0].id, '3x1');
 });
-test('three independent answers master a fact', () => {
+test('four independent answers on different days master a fact', () => {
   const fact = factsForRow(2)[3]; let progress = emptyProgress();
-  progress = updateFact(progress, fact, true, false, 1000);
-  progress = updateFact(progress, fact, true, false, 1000);
-  progress = updateFact(progress, fact, true, false, 1000);
+  for (const day of [1, 2, 5, 12]) progress = updateFact(progress, fact, true, false, day * 86_400_000);
   assert.equal(progress[fact.id].status, 'mastered');
 });
 test('wrong answer is returned quickly', () => {
@@ -31,3 +29,4 @@ test('daily track includes due facts from previous days and caps at thirty', () 
   assert.ok(facts.some(fact => fact.row === 2));
   assert.ok(facts.length <= 30);
 });
+test('track can combine several selected rows', () => assert.equal(factsForRows([2, 5]).length, 20));

@@ -1,6 +1,6 @@
 export type FactStatus = 'new' | 'learning' | 'review' | 'mastered';
 export type Fact = { id: string; row: number; multiplier: number; answer: number };
-export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number };
+export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number; lastSeenDate?: string; masteryLevel?: number };
 export type Progress = Record<string, FactProgress>;
 
 export const rows = Array.from({ length: 8 }, (_, index) => index + 2);
@@ -12,7 +12,7 @@ export const allFacts: Fact[] = rows.flatMap(row => Array.from({ length: 10 }, (
 
 export function factsForRow(row: number) { return allFacts.filter(fact => fact.row === row); }
 export function emptyProgress(): Progress { return Object.fromEntries(allFacts.map(fact => [fact.id, { correct: 0, wrong: 0, hints: 0, streak: 0, nextReview: 0, status: 'new' as const }])); }
-export function factProgress(progress: Progress, fact: Fact) { return progress[fact.id] ?? emptyProgress()[fact.id]; }
+export function factProgress(progress: Progress, fact: Fact): FactProgress { return progress[fact.id] ?? { correct: 0, wrong: 0, hints: 0, streak: 0, nextReview: 0, status: 'new' }; }
 export function dueFacts(row: number, progress: Progress, now = Date.now()) {
   return factsForRow(row).filter(fact => factProgress(progress, fact).nextReview <= now);
 }
@@ -27,28 +27,47 @@ export function sessionFacts(row: number, progress: Progress, now = Date.now(), 
   }).slice(0, limit);
 }
 
+export function factsForRows(selectedRows: readonly number[]) { return allFacts.filter(fact => selectedRows.includes(fact.row)); }
+
+export function trackFacts(selectedRows: readonly number[], progress: Progress, now = Date.now(), limit = 20) {
+  const facts = factsForRows(selectedRows);
+  return [...facts].sort((a, b) => {
+    const pa = factProgress(progress, a); const pb = factProgress(progress, b);
+    const dueA = pa.nextReview <= now; const dueB = pb.nextReview <= now;
+    if (dueA !== dueB) return dueA ? -1 : 1;
+    if (pa.status !== pb.status) return pa.status === 'new' ? -1 : 1;
+    return (pa.streak - pb.streak) || (pa.nextReview - pb.nextReview);
+  }).slice(0, limit);
+}
+
 // The first ten items move the learning frontier forward. Older facts then test retention.
-export function dailyTrackFacts(progress: Progress, now = Date.now()) {
-  const newFacts = allFacts.filter(fact => factProgress(progress, fact).status === 'new').slice(0, dailyNewCount);
-  const seenFacts = allFacts.filter(fact => factProgress(progress, fact).status !== 'new');
+export function dailyTrackFacts(progress: Progress, now = Date.now(), selectedRows = rows) {
+  const available = factsForRows(selectedRows);
+  const newFacts = available.filter(fact => factProgress(progress, fact).status === 'new').slice(0, dailyNewCount);
+  const seenFacts = available.filter(fact => factProgress(progress, fact).status !== 'new');
   const dueFacts = seenFacts.filter(fact => factProgress(progress, fact).nextReview <= now)
     .sort((a, b) => factProgress(progress, a).nextReview - factProgress(progress, b).nextReview);
   const reviewFacts = dueFacts.slice(0, dailyMaximum - dailyNewCount);
   const reinforcement = [...newFacts];
   while (newFacts.length + reviewFacts.length + reinforcement.length < dailyMinimum && reinforcement.length < dailyMaximum - dailyNewCount) {
-    reinforcement.push(newFacts[reinforcement.length % Math.max(newFacts.length, 1)] ?? allFacts[reinforcement.length]);
+    const candidate = newFacts[reinforcement.length % Math.max(newFacts.length, 1)] ?? available[reinforcement.length % available.length];
+    if (candidate) reinforcement.push(candidate);
+    else break;
   }
   return [...newFacts, ...reviewFacts, ...reinforcement].slice(0, dailyMaximum);
 }
 
 export function updateFact(progress: Progress, fact: Fact, correct: boolean, usedHint: boolean, now = Date.now()): Progress {
   const old = factProgress(progress, fact);
-  const streak = correct && !usedHint ? old.streak + 1 : 0;
-  const status: FactStatus = !correct ? 'learning' : streak >= 3 ? 'mastered' : old.correct > 0 ? 'review' : 'learning';
-  const intervals = status === 'mastered' ? [7, 14, 30] : [0, 1, 3];
-  const intervalDays = correct ? intervals[Math.min(streak - 1, intervals.length - 1)] : 0;
+  const date = new Date(now).toISOString().slice(0, 10);
+  const newDay = old.lastSeenDate !== date;
+  const streak = correct && !usedHint && newDay ? old.streak + 1 : correct && !usedHint ? old.streak : 0;
+  const masteryLevel = correct && !usedHint && newDay ? Math.min((old.masteryLevel ?? 0) + 1, 4) : old.masteryLevel ?? 0;
+  const status: FactStatus = !correct ? 'learning' : masteryLevel >= 4 ? 'mastered' : old.correct > 0 ? 'review' : 'learning';
+  const intervals = [1, 3, 7, 30];
+  const intervalDays = correct ? intervals[Math.min(Math.max(masteryLevel - 1, 0), intervals.length - 1)] : 0;
   const nextReview = correct ? now + intervalDays * 86_400_000 : now + (usedHint ? 0 : 600_000);
-  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, nextReview, status, lastSeen: now } };
+  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, masteryLevel, nextReview, status, lastSeen: now, lastSeenDate: date } };
 }
 
 export function hintSteps(fact: Fact): string[] {
