@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyTrackFacts, emptyProgress, factsForRow, factsForRows, hintSteps, sessionFacts, updateFact } from '../src/model.ts';
+import { dailyTrackFacts, emptyProgress, excludeFacts, factsForRow, factsForRows, hintSteps, problemFacts, sessionFacts, updateFact } from '../src/model.ts';
 
 test('creates ten facts for every row', () => assert.equal(factsForRow(7).length, 10));
 test('session prioritizes new and due facts', () => {
@@ -30,3 +30,16 @@ test('daily track includes due facts from previous days and caps at thirty', () 
   assert.ok(facts.length <= 30);
 });
 test('track can combine several selected rows', () => assert.equal(factsForRows([2, 5]).length, 20));
+test('hints use the agreed strategies for five, nine and ten', () => {
+  assert.ok(hintSteps(factsForRow(5)[2]).some(step => step.includes('÷ 2')));
+  assert.ok(hintSteps(factsForRow(9)[2]).some(step => step.includes('−')));
+  assert.ok(hintSteps(factsForRow(8)[2]).some(step => step.includes('× 4')));
+});
+test('can exclude the simplest multipliers', () => {
+  const filtered = excludeFacts(factsForRows([2]), true, true);
+  assert.equal(filtered.length, 8); assert.ok(filtered.every(fact => fact.multiplier > 1 && fact.multiplier < 10));
+});
+test('slow and wrong facts become problem facts', () => {
+  const fact = factsForRow(7)[7]; const progress = updateFact(emptyProgress(), fact, true, false, 1000, 7000);
+  assert.ok(problemFacts([7], progress, 2000).some(item => item.id === fact.id));
+});

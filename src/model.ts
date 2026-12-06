@@ -1,6 +1,6 @@
 export type FactStatus = 'new' | 'learning' | 'review' | 'mastered';
 export type Fact = { id: string; row: number; multiplier: number; answer: number };
-export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number; lastSeenDate?: string; masteryLevel?: number };
+export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number; lastSeenDate?: string; masteryLevel?: number; responseTimes?: number[] };
 export type Progress = Record<string, FactProgress>;
 
 export const rows = Array.from({ length: 8 }, (_, index) => index + 2);
@@ -33,6 +33,10 @@ export function shuffleFacts<T>(facts: readonly T[]) {
   return [...facts].sort(() => Math.random() - 0.5);
 }
 
+export function excludeFacts(facts: readonly Fact[], excludeOne = false, excludeTen = false) {
+  return facts.filter(fact => !(excludeOne && fact.multiplier === 1) && !(excludeTen && fact.multiplier === 10));
+}
+
 export function trackFacts(selectedRows: readonly number[], progress: Progress, now = Date.now(), limit = 20) {
   const facts = factsForRows(selectedRows);
   return [...facts].sort((a, b) => {
@@ -61,7 +65,7 @@ export function dailyTrackFacts(progress: Progress, now = Date.now(), selectedRo
   return [...newFacts, ...reviewFacts, ...reinforcement].slice(0, dailyMaximum);
 }
 
-export function updateFact(progress: Progress, fact: Fact, correct: boolean, usedHint: boolean, now = Date.now()): Progress {
+export function updateFact(progress: Progress, fact: Fact, correct: boolean, usedHint: boolean, now = Date.now(), duration = 0): Progress {
   const old = factProgress(progress, fact);
   const date = new Date(now).toISOString().slice(0, 10);
   const newDay = old.lastSeenDate !== date;
@@ -71,17 +75,32 @@ export function updateFact(progress: Progress, fact: Fact, correct: boolean, use
   const intervals = [1, 3, 7, 30];
   const intervalDays = correct ? intervals[Math.min(Math.max(masteryLevel - 1, 0), intervals.length - 1)] : 0;
   const nextReview = correct ? now + intervalDays * 86_400_000 : now + (usedHint ? 0 : 600_000);
-  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, masteryLevel, nextReview, status, lastSeen: now, lastSeenDate: date } };
+  const responseTimes = duration > 0 ? [...(old.responseTimes ?? []), duration].slice(-20) : old.responseTimes;
+  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, masteryLevel, nextReview, status, lastSeen: now, lastSeenDate: date, responseTimes } };
 }
 
 export function hintSteps(fact: Fact): string[] {
   const { row, multiplier } = fact;
-  if (row === 2) return [`${multiplier} + ${multiplier}`, `2 группы по ${multiplier}`, `${multiplier} + ${multiplier} = ${fact.answer}`];
-  if (row === 5) return [`Половина от 10 × ${multiplier}`, `10 × ${multiplier} = ${multiplier * 10}`, `Половина ${multiplier * 10} = ${fact.answer}`];
-  if (row === 10) return [`10 × ${multiplier} — это ${multiplier} десятков`, `Добавь ноль к ${multiplier}`];
-  const anchor = row % 2 === 0 ? row / 2 : row - 1;
-  const anchorAnswer = anchor * multiplier;
-  return [`Вспомни ${anchor} × ${multiplier} = ${anchorAnswer}`, `Добавь ещё ${multiplier}`, `${anchorAnswer} + ${multiplier} × ${row - anchor} = ${fact.answer}`];
+  if (row === 2) return [`Удвоим число: ${multiplier} + ${multiplier}`, `${multiplier} + ${multiplier} = ?`, `${multiplier} × 2 = ${fact.answer}`];
+  if (row === 3) return [`Возьмём 2 группы и ещё одну`, `${multiplier} × 2 = ${multiplier * 2}`, `${multiplier * 2} + ${multiplier} = ${fact.answer}`];
+  if (row === 4) return [`Удвоим дважды`, `${multiplier} × 2 = ${multiplier * 2}`, `${multiplier * 2} × 2 = ${fact.answer}`];
+  if (row === 5) return [`Умножим на 10 и разделим пополам`, `${multiplier} × 10 = ${multiplier * 10}`, `${multiplier * 10} ÷ 2 = ${fact.answer}`];
+  if (row === 6) return [`Возьмём умножение на 5 и добавим ещё одну группу`, `${multiplier} × 5 = ${multiplier * 5}`, `${multiplier * 5} + ${multiplier} = ${fact.answer}`];
+  if (row === 7) return [`Возьмём 5 групп и ещё 2 группы`, `${multiplier} × 5 = ${multiplier * 5}`, `${multiplier * 5} + ${multiplier * 2} = ${fact.answer}`];
+  if (row === 8) return [`Умножим на 4 и удвоим`, `${multiplier} × 4 = ${multiplier * 4}`, `${multiplier * 4} × 2 = ${fact.answer}`];
+  if (row === 9) return [`Умножим на 10 и вычтем одну группу`, `${multiplier} × 10 = ${multiplier * 10}`, `${multiplier * 10} − ${multiplier} = ${fact.answer}`];
+  return [`Десять одинаковых групп по ${multiplier}`, `${multiplier} × 10 = ${fact.answer}`];
+}
+
+export function problemFacts(selectedRows: readonly number[], progress: Progress, now = Date.now()) {
+  return factsForRows(selectedRows).filter(fact => {
+    const value = factProgress(progress, fact); const average = (value.responseTimes ?? []).reduce((sum, time) => sum + time, 0) / Math.max(value.responseTimes?.length ?? 0, 1);
+    return value.wrong > 0 || value.hints > 0 || average >= 4500 || (value.nextReview <= now && value.status !== 'new');
+  }).sort((a, b) => {
+    const pa = factProgress(progress, a); const pb = factProgress(progress, b);
+    const score = (value: FactProgress) => value.wrong * 5 + value.hints * 2 + ((value.responseTimes ?? []).reduce((sum, time) => sum + time, 0) / Math.max(value.responseTimes?.length ?? 0, 1) / 1000);
+    return score(pb) - score(pa);
+  });
 }
 
 export function rowStats(row: number, progress: Progress) {
