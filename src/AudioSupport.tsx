@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { allFacts } from './model';
 
 const preferenceKey = 'multiplication-trainer-speech';
+const shortSpeechKey = 'multiplication-trainer-short-speech';
 
 export default function AudioSupport({ visible, active, factId, position, feedback, onQuestionRead, onSpeakingChange }: {
   visible: boolean; active: boolean; factId?: string; position: number; feedback: 'correct' | 'wrong' | null;
@@ -9,6 +10,7 @@ export default function AudioSupport({ visible, active, factId, position, feedba
 }) {
   const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
   const [enabled, setEnabled] = useState(() => { try { return localStorage.getItem(preferenceKey) === 'true'; } catch { return false; } });
+  const [shortSpeech, setShortSpeech] = useState(() => { try { return localStorage.getItem(shortSpeechKey) === 'true'; } catch { return false; } });
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [error, setError] = useState('');
   const [repeat, setRepeat] = useState(0);
@@ -28,10 +30,14 @@ export default function AudioSupport({ visible, active, factId, position, feedba
   }, [enabled]);
 
   useEffect(() => {
+    try { localStorage.setItem(shortSpeechKey, String(shortSpeech)); } catch { /* Keep the preference for this session if storage is unavailable. */ }
+  }, [shortSpeech]);
+
+  useEffect(() => {
     if (!supported || !enabled || !active) { onSpeakingChange(false); return; }
     const fact = allFacts.find(item => item.id === factId);
     if (!fact) return;
-    const utterance = new SpeechSynthesisUtterance(feedback === 'correct' ? 'Верно' : feedback === 'wrong' ? 'Неверно' : `${fact.row} умножить на ${fact.multiplier}`);
+    const utterance = new SpeechSynthesisUtterance(feedback === 'correct' ? 'Верно' : feedback === 'wrong' ? 'Неверно' : `${fact.row} ${shortSpeech ? 'на' : 'умножить на'} ${fact.multiplier}`);
     utterance.lang = 'ru-RU';
     utterance.voice = voice ?? null;
     utterance.rate = 0.9;
@@ -63,7 +69,7 @@ export default function AudioSupport({ visible, active, factId, position, feedba
       utteranceRef.current = null;
       onSpeakingChange(false);
     };
-  }, [supported, enabled, active, factId, position, feedback, repeat, voice, onQuestionRead, onSpeakingChange]);
+  }, [supported, enabled, shortSpeech, active, factId, position, feedback, repeat, voice, onQuestionRead, onSpeakingChange]);
 
   useEffect(() => {
     const replay = (event: KeyboardEvent) => {
@@ -78,6 +84,10 @@ export default function AudioSupport({ visible, active, factId, position, feedba
     <label className="speech-toggle"><input type="checkbox" role="switch" checked={enabled && supported} disabled={!supported} onChange={event => { setEnabled(event.target.checked); setError(''); }} />
       Озвучка: {enabled && supported ? 'вкл' : 'выкл'}
     </label>
+    <label className="speech-toggle"><input type="checkbox" role="switch" checked={shortSpeech} disabled={!supported} onChange={event => setShortSpeech(event.target.checked)} />
+      Не произносить «умножить»
+    </label>
+    {supported && <p>Пример: {shortSpeech ? '«два на шесть»' : '«два умножить на шесть»'}.</p>}
     {enabled && supported && <p>Пример и результат читаются автоматически. Повтор примера — F2. Время ответа отсчитывается после чтения.</p>}
     {!supported && <p role="status">Браузер не поддерживает озвучку.</p>}
     {enabled && supported && voices.length > 0 && !voice && <p role="status">Русский голос не найден. Установи русский голос в настройках устройства; произношение голосом браузера может отличаться.</p>}
