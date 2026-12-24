@@ -7,6 +7,7 @@ import { allFacts, dailyTrackFacts, emptyProgress, excludeFacts, factProgress, f
 type Screen = 'home' | 'practice' | 'results' | 'stats' | 'study' | 'reference' | 'heatmap';
 type SessionResult = { fact: Fact; duration: number; correct: boolean; usedHint: boolean };
 const STORAGE_KEY = 'multiplication-trainer-progress';
+const AUTO_ADVANCE_KEY = 'multiplication-trainer-auto-advance';
 const loadProgress = (): Progress => { try { return { ...emptyProgress(), ...JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') }; } catch { return emptyProgress(); } };
 
 export default function App() {
@@ -28,17 +29,21 @@ export default function App() {
   const [excludeOne, setExcludeOne] = useState(false);
   const [excludeTen, setExcludeTen] = useState(false);
   const [keyboardOnly, setKeyboardOnly] = useState(false);
-  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(() => { try { return localStorage.getItem(AUTO_ADVANCE_KEY) === 'true'; } catch { return false; } });
   const [speaking, setSpeaking] = useState(false);
   const fact = session[position];
   const stats = useMemo(() => rows.map(row => ({ row, ...rowStats(row, progress) })), [progress]);
   const totalMastered = allFacts.filter(item => factProgress(progress, item).status === 'mastered').length;
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)), [progress]);
+  useEffect(() => {
+    try { localStorage.setItem(AUTO_ADVANCE_KEY, String(autoAdvance)); } catch { /* Continue without saving when storage is unavailable. */ }
+  }, [autoAdvance]);
   useEffect(() => { if (screen === 'practice') setStartedAt(Date.now()); }, [screen, position]);
   useEffect(() => {
-    if (!autoAdvance || screen !== 'practice' || !feedback || speaking) return;
-    const timer = window.setTimeout(() => next(), feedback === 'correct' ? 550 : 1000);
+    if (screen !== 'practice' || !feedback || speaking || (!autoAdvance && feedback !== 'correct')) return;
+    // Speech already provides confirmation; do not add another pause after it.
+    const timer = window.setTimeout(() => next(), feedback === 'correct' ? 0 : 1000);
     return () => window.clearTimeout(timer);
   }, [autoAdvance, feedback, screen, speaking]);
   useEffect(() => {
