@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import Heatmap from './Heatmap';
+import AudioSupport from './AudioSupport';
+import './enhancements.css';
 import { allFacts, dailyTrackFacts, emptyProgress, excludeFacts, factProgress, factsForRow, factsForRows, hintSteps, problemFacts, rowStats, rows, shuffleFacts, trackFacts, updateFact, type Fact, type Progress } from './model';
 
 type Screen = 'home' | 'practice' | 'results' | 'stats' | 'study' | 'reference' | 'heatmap';
@@ -26,6 +29,7 @@ export default function App() {
   const [excludeTen, setExcludeTen] = useState(false);
   const [keyboardOnly, setKeyboardOnly] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const fact = session[position];
   const stats = useMemo(() => rows.map(row => ({ row, ...rowStats(row, progress) })), [progress]);
   const totalMastered = allFacts.filter(item => factProgress(progress, item).status === 'mastered').length;
@@ -33,10 +37,10 @@ export default function App() {
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)), [progress]);
   useEffect(() => { if (screen === 'practice') setStartedAt(Date.now()); }, [screen, position]);
   useEffect(() => {
-    if (!autoAdvance || screen !== 'practice' || !feedback) return;
+    if (!autoAdvance || screen !== 'practice' || !feedback || speaking) return;
     const timer = window.setTimeout(() => next(), feedback === 'correct' ? 550 : 1000);
     return () => window.clearTimeout(timer);
-  }, [autoAdvance, feedback, screen]);
+  }, [autoAdvance, feedback, screen, speaking]);
   useEffect(() => {
     if (!autoAdvance || screen !== 'practice' || feedback || !answer || !fact || answer.length < String(fact.answer).length) return;
     const timer = window.setTimeout(submit, 350);
@@ -67,6 +71,7 @@ export default function App() {
   function averageTime() { return results.length ? Math.round(results.reduce((sum, item) => sum + item.duration, 0) / results.length / 100) / 10 : 0; }
 
   return <div className="app"><header className="topbar"><button className="logo" onClick={() => setScreen('home')} aria-label="На главную"><span>×</span> умножение</button><nav><button className={screen === 'home' ? 'nav-active' : ''} onClick={() => setScreen('home')}>Сегодня</button><button className={screen === 'stats' ? 'nav-active' : ''} onClick={() => setScreen('stats')}>Статистика</button><button className={screen === 'reference' ? 'nav-active' : ''} onClick={() => setScreen('reference')}>Справочник</button></nav></header><main>
+    <AudioSupport visible={screen === 'home' || screen === 'practice'} active={screen === 'practice'} factId={fact?.id} position={position} feedback={feedback} onQuestionRead={setStartedAt} onSpeakingChange={setSpeaking} />
     {screen === 'home' && <Home stats={stats} totalMastered={totalMastered} selectedRows={selectedRows} sessionLength={sessionLength} excludeOne={excludeOne} excludeTen={excludeTen} keyboardOnly={keyboardOnly} autoAdvance={autoAdvance} onToggle={toggleRow} onAll={() => setSelectedRows([...rows])} onLength={setSessionLength} onExcludeOne={setExcludeOne} onExcludeTen={setExcludeTen} onKeyboardOnly={setKeyboardOnly} onAutoAdvance={setAutoAdvance} onDaily={startDaily} onRows={startRows} onProblems={startProblems} onStudy={startStudy} />}
     {screen === 'study' && <Study selectedRows={selectedRows} onBack={() => setScreen('home')} onStart={row => begin(factsForRow(row), `Изучаем ряд на ${row}`)} />}
     {screen === 'practice' && fact && <Practice fact={fact} label={sessionLabel} newCount={newCount} position={position} total={session.length} answer={answer} feedback={feedback} hintLevel={hintLevel} showAnswer={showAnswer} history={history} keyboardOnly={keyboardOnly} autoAdvance={autoAdvance} onAnswer={setAnswer} onHint={() => setHintLevel(value => Math.min(value + 1, hintSteps(fact).length))} onSubmit={submit} onNext={next} onType={chooseNumber} onBackspace={() => setAnswer(value => value.slice(0, -1))} onExit={() => setScreen('home')} />}
@@ -93,6 +98,5 @@ function Results({ results, average, onHome, onRetry }: { results: SessionResult
 
 function Stats({ stats, totalMastered, progress, onProblems, onHeatmap }: { stats: Array<ReturnType<typeof rowStats> & { row: number }>; totalMastered: number; progress: Progress; onProblems: () => void; onHeatmap: () => void }) { const attempts = Object.values(progress).reduce((sum, item) => sum + item.correct + item.wrong, 0); const hints = Object.values(progress).reduce((sum, item) => sum + item.hints, 0); const errors = allFacts.filter(fact => factProgress(progress, fact).wrong > 0).sort((a, b) => factProgress(progress, b).wrong - factProgress(progress, a).wrong); return <section className="stats"><p className="kicker">СТАТИСТИКА</p><h1>Спокойно смотрим<br /><em>на прогресс.</em></h1><div className="stat-summary"><div><strong>{totalMastered}</strong><span>освоено из 80</span></div><div><strong>{attempts}</strong><span>ответов всего</span></div><div><strong>{hints}</strong><span>подсказок использовано</span></div></div><div className="stats-actions"><button className="secondary-action" onClick={onHeatmap}>Тепловая карта</button><button className="secondary-action" onClick={onProblems}>Проблемные примеры</button></div><h2>По рядам</h2><div className="stats-list">{stats.map(item => <div className="stats-row" key={item.row}><b>×{item.row}</b><div className="stats-track"><i style={{ width: `${item.mastered * 10}%` }} /></div><span>{item.mastered} / 10</span><small>{item.due ? `${item.due} к повторению` : 'всё повторено'}</small></div>)}</div><h2 className="stats-subtitle">Ошибки и повторение</h2><div className="error-list">{errors.length ? errors.slice(0, 8).map(fact => <div key={fact.id}><b>{fact.row} × {fact.multiplier} = {fact.answer}</b><span>ошибок: {factProgress(progress, fact).wrong}</span></div>) : <p>Ошибок пока нет.</p>}</div></section>; }
 
-function Heatmap({ selectedRows, progress, onBack, onProblems }: { selectedRows: number[]; progress: Progress; onBack: () => void; onProblems: () => void }) { const facts = factsForRows(selectedRows); const times = facts.flatMap(fact => factProgress(progress, fact).responseTimes ?? []); const maxTime = Math.max(...times, 1); return <section className="heatmap"><button className="back" onClick={onBack}>← Статистика</button><p className="kicker">ТЕПЛОВАЯ КАРТА</p><h1>Где нужно<br /><em>потренироваться?</em></h1><p className="lead">Чем темнее клетка, тем дольше ребёнок думал или чаще ошибался.</p><div className="heat-grid"><div />{Array.from({ length: 10 }, (_, i) => <b key={i}>×{i + 1}</b>)}{rows.map(row => <div className="heat-row" key={row}><b>×{row}</b>{Array.from({ length: 10 }, (_, index) => { const fact = allFacts.find(item => item.row === row && item.multiplier === index + 1)!; const value = factProgress(progress, fact); const average = (value.responseTimes ?? []).reduce((sum, time) => sum + time, 0) / Math.max(value.responseTimes?.length ?? 0, 1); const intensity = Math.min(1, value.wrong * .2 + value.hints * .08 + average / maxTime * .5); return <span className={`heat-cell heat-${Math.ceil(intensity * 4)}`} title={`${fact.row} × ${fact.multiplier}: ${value.wrong} ошибок`} key={fact.id}>{value.status === 'new' ? '·' : fact.answer}</span>; })}</div>)}</div><div className="heat-legend"><span>новый</span><i className="heat-1" /><i className="heat-2" /><i className="heat-3" /><i className="heat-4" /><span>проблемный</span></div><button className="check-button problem-button" onClick={onProblems}>Собрать проблемную тренировку</button></section>; }
 
 function Reference({ onBack }: { onBack: () => void }) { return <section className="reference"><button className="back" onClick={onBack}>← Назад</button><p className="kicker">СПРАВОЧНИК</p><h1>Таблица Пифагора</h1><p className="lead">Используй её, чтобы проверить закономерность. Потом закрой справочник и попробуй вспомнить сам.</p><div className="pit"><div />{Array.from({ length: 10 }, (_, i) => <b key={i}>{i + 1}</b>)}{Array.from({ length: 10 }, (_, row) => <div className="pit-row" key={row}><b>{row + 1}</b>{Array.from({ length: 10 }, (_, col) => <span key={col}>{(row + 1) * (col + 1)}</span>)}</div>)}</div></section>; }

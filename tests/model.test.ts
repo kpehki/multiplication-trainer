@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dailyTrackFacts, emptyProgress, excludeFacts, factsForRow, factsForRows, hintSteps, problemFacts, sessionFacts, updateFact } from '../src/model.ts';
+import { dailyTrackFacts, emptyProgress, excludeFacts, factTrend, factsForRow, factsForRows, hintSteps, problemFacts, sessionFacts, updateFact } from '../src/model.ts';
 
 test('creates ten facts for every row', () => assert.equal(factsForRow(7).length, 10));
 test('session prioritizes new and due facts', () => {
@@ -42,4 +42,37 @@ test('can exclude the simplest multipliers', () => {
 test('slow and wrong facts become problem facts', () => {
   const fact = factsForRow(7)[7]; const progress = updateFact(emptyProgress(), fact, true, false, 1000, 7000);
   assert.ok(problemFacts([7], progress, 2000).some(item => item.id === fact.id));
+});
+
+test('trend does not infer historical mistakes from totals', () => {
+  const value = emptyProgress()['2x1'];
+  assert.equal(factTrend({ ...value, wrong: 10, responseTimes: [10000, 1000] }), null);
+});
+
+test('trend detects faster independent answers', () => {
+  const value = emptyProgress()['2x1'];
+  const attempts = [6000, 6000, 6000, 3000, 3000, 3000].map((duration, at) => ({ at, duration, correct: true, usedHint: false }));
+  const trend = factTrend({ ...value, attempts });
+  assert.equal(trend?.direction, 'better');
+  assert.equal(trend?.speedChange, -50);
+});
+
+test('faster answers with worse accuracy are a mixed trend', () => {
+  const value = emptyProgress()['2x1'];
+  const attempts = [6000, 6000, 6000, 3000, 3000, 1000].map((duration, at) => ({ at, duration, correct: at !== 5, usedHint: false }));
+  assert.equal(factTrend({ ...value, attempts })?.direction, 'mixed');
+});
+
+test('trend detects deterioration and ignores tiny speed changes', () => {
+  const value = emptyProgress()['2x1'];
+  const attempts = [3000, 3000, 3000, 6000, 6000, 6000].map((duration, at) => ({ at, duration, correct: true, usedHint: false }));
+  assert.equal(factTrend({ ...value, attempts })?.direction, 'worse');
+  assert.equal(factTrend({ ...value, attempts: attempts.map(item => ({ ...item, duration: item.at < 3 ? 3000 : 3100 })) })?.direction, 'stable');
+});
+
+test('attempts persist with a bounded history and preserve old data', () => {
+  const fact = factsForRow(2)[0]; let progress = emptyProgress();
+  for (let i = 0; i < 45; i++) progress = updateFact(progress, fact, true, false, i + 1, 1000);
+  assert.equal(progress[fact.id].attempts?.length, 40);
+  assert.equal(progress[fact.id].correct, 45);
 });

@@ -1,0 +1,12 @@
+.audio-settings { margin: 20px 0 0; padding: 14px; border: 1px solid #dfe5df; border-radius: 10px; font-size: 14px; }
+.audio-settings summary { cursor: pointer; }
+.audio-settings p { line-height: 1.6; max-width: 720px; }
+.audio-settings label { display: block; margin: 12px 0; }
+.audio-settings input[type=file] { display: block; max-width: 100%; margin-top: 10px; }
+.heat-cell small { display: block; font-weight: 700; margin-top: 6px; }
+.heat-cell[aria-pressed=true] { outline: 2px solid #27745a; outline-offset: 1px; }
+.trend-summary, .trend-detail { font-size: 14px; line-height: 1.7; }
+.trend-detail { padding: 20px; border: 1px solid #dfe5df; border-radius: 12px; margin-top: 20px; }
+.trend-detail h2 { margin-top: 0; }
+.trend-better { text-decoration: underline; }
+.heat-grid { overflow-x: auto; grid-template-columns: 36px repeat(10,minmax(36px,1fr)); padding: 3px; }

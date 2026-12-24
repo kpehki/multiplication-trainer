@@ -1,6 +1,7 @@
 export type FactStatus = 'new' | 'learning' | 'review' | 'mastered';
 export type Fact = { id: string; row: number; multiplier: number; answer: number };
-export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number; lastSeenDate?: string; masteryLevel?: number; responseTimes?: number[] };
+export type Attempt = { at: number; correct: boolean; usedHint: boolean; duration: number };
+export type FactProgress = { correct: number; wrong: number; hints: number; streak: number; nextReview: number; status: FactStatus; lastSeen?: number; lastSeenDate?: string; masteryLevel?: number; responseTimes?: number[]; attempts?: Attempt[] };
 export type Progress = Record<string, FactProgress>;
 
 export const rows = Array.from({ length: 8 }, (_, index) => index + 2);
@@ -76,7 +77,29 @@ export function updateFact(progress: Progress, fact: Fact, correct: boolean, use
   const intervalDays = correct ? intervals[Math.min(Math.max(masteryLevel - 1, 0), intervals.length - 1)] : 0;
   const nextReview = correct ? now + intervalDays * 86_400_000 : now + (usedHint ? 0 : 600_000);
   const responseTimes = duration > 0 ? [...(old.responseTimes ?? []), duration].slice(-20) : old.responseTimes;
-  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, masteryLevel, nextReview, status, lastSeen: now, lastSeenDate: date, responseTimes } };
+  const attempts = [...(old.attempts ?? []), { at: now, correct, usedHint, duration }].slice(-40);
+  return { ...progress, [fact.id]: { correct: old.correct + (correct ? 1 : 0), wrong: old.wrong + (correct ? 0 : 1), hints: old.hints + (usedHint ? 1 : 0), streak, masteryLevel, nextReview, status, lastSeen: now, lastSeenDate: date, responseTimes, attempts } };
+}
+
+export function factTrend(value: FactProgress) {
+  const attempts = value.attempts ?? [];
+  // Equal, non-overlapping windows prevent a single repeat from becoming a trend.
+  const size = Math.min(5, Math.floor(attempts.length / 2));
+  if (size < 3) return null;
+  const previous = attempts.slice(-size * 2, -size);
+  const recent = attempts.slice(-size);
+  const rate = (items: Attempt[]) => items.filter(item => item.correct && !item.usedHint).length / items.length;
+  const independentTime = (items: Attempt[]) => {
+    const timed = items.filter(item => item.correct && !item.usedHint && item.duration > 0 && Number.isFinite(item.duration));
+    return timed.length >= 2 ? timed.reduce((sum, item) => sum + item.duration, 0) / timed.length : null;
+  };
+  const accuracyChange = Math.round((rate(recent) - rate(previous)) * 100);
+  const before = independentTime(previous); const after = independentTime(recent);
+  const speedChange = before !== null && after !== null ? Math.round((after / before - 1) * 100) : null;
+  const accuracyDirection = accuracyChange > 0 ? 1 : accuracyChange < 0 ? -1 : 0;
+  const speedDirection = speedChange !== null && Math.abs(speedChange) >= 15 ? speedChange < 0 ? 1 : -1 : 0;
+  const direction: 'mixed' | 'better' | 'worse' | 'stable' = accuracyDirection && speedDirection && accuracyDirection !== speedDirection ? 'mixed' : (accuracyDirection || speedDirection) > 0 ? 'better' : (accuracyDirection || speedDirection) < 0 ? 'worse' : 'stable';
+  return { direction, accuracyChange, speedChange, size };
 }
 
 export function hintSteps(fact: Fact): string[] {
